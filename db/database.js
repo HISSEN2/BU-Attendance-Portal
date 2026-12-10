@@ -8,9 +8,10 @@ async function initDB() {
   const user = process.env.DB_USER || 'root';
   const password = process.env.DB_PASSWORD || '';
   const database = process.env.DB_NAME || 'attendance_db';
+  const useSSL = host.includes('aivencloud');
 
   // Ensure the target database exists before opening the database pool
-  const bootstrapConn = await mysql.createConnection({ host, port, user, password });
+  const bootstrapConn = await mysql.createConnection({ host, port, user, password, ssl: useSSL ? { rejectUnauthorized: false } : undefined });
   try {
     await bootstrapConn.query(`CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '``')}\``);
   } finally {
@@ -23,6 +24,7 @@ async function initDB() {
     user,
     password,
     database,
+    ssl: useSSL ? { rejectUnauthorized: false } : undefined,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,
@@ -194,17 +196,7 @@ function getPool() {
   return pool;
 }
 
-/**
- * Synchronous-style query helper that returns a promise.
- * Usage mirrors the old sql.js prepare() API but returns promises.
- *
- * prepare(sql).get(...params)  → first row or undefined
- * prepare(sql).all(...params)  → array of rows
- * prepare(sql).run(...params)  → { insertId, affectedRows }
- */
 function prepare(sql) {
-  // Convert SQLite ? placeholders — MySQL also uses ?, so no change needed.
-  // Convert SQLite-specific functions to MySQL equivalents at query time.
   const mysqlSql = convertSql(sql);
 
   return {
@@ -223,37 +215,24 @@ function prepare(sql) {
   };
 }
 
-/**
- * Convert SQLite-specific SQL to MySQL-compatible SQL.
- * Also converts NOW() to CURRENT_TIMESTAMP for older MySQL compatibility.
- */
 function convertSql(sql) {
   return sql
-    // SQLite datetime('now') → MySQL CURRENT_TIMESTAMP
     .replace(/datetime\('now'\)/gi, 'CURRENT_TIMESTAMP')
-    // SQLite datetime('now', ...) → MySQL DATE_ADD(NOW(), INTERVAL ...)
     .replace(/datetime\('now',\s*'([+-]\d+)\s+(\w+)'\)/gi, (_, offset, unit) => {
       const n = parseInt(offset);
       const u = unit.toUpperCase().replace(/S$/, '');
       return `DATE_ADD(NOW(), INTERVAL ${n} ${u})`;
     })
-    // SQLite DATE('now', ...) → MySQL DATE_ADD(CURDATE(), INTERVAL ...)
     .replace(/DATE\('now',\s*'([+-]\d+)\s+(\w+)'\)/gi, (_, offset, unit) => {
       const n = parseInt(offset);
       const u = unit.toUpperCase().replace(/S$/, '');
       return `DATE_ADD(CURDATE(), INTERVAL ${n} ${u})`;
     })
-    // SQLite DATE('now') → MySQL CURDATE()
     .replace(/DATE\('now'\)/gi, 'CURDATE()')
-    // strftime('%Y-W%W', col) → DATE_FORMAT(col, '%Y-W%u')
     .replace(/strftime\('%Y-W%W',\s*([^)]+)\)/gi, (_, col) => `DATE_FORMAT(${col.trim()}, '%Y-W%u')`)
-    // strftime('%H', col) → HOUR(col)
     .replace(/strftime\('%H',\s*([^)]+)\)/gi, (_, col) => `HOUR(${col.trim()})`)
-    // CAST(... AS INTEGER) → CAST(... AS UNSIGNED)
     .replace(/CAST\(([^)]+)\s+AS\s+INTEGER\)/gi, (_, expr) => `CAST(${expr} AS UNSIGNED)`)
-    // INSERT OR REPLACE → REPLACE
     .replace(/INSERT\s+OR\s+REPLACE\s+INTO/gi, 'REPLACE INTO')
-    // NOW() in queries → CURRENT_TIMESTAMP (for older MySQL 5.x compatibility)
     .replace(/\bNOW\(\)/gi, 'CURRENT_TIMESTAMP')
     ;
 }
