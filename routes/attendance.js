@@ -51,11 +51,12 @@ router.post('/lectures', requireAuth, requireAdmin, async (req, res) => {
     const token = uuidv4();
     const scanUrl = `${req.protocol}://${req.get('host')}/scan.html?token=${token}`;
     const createdAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const normalizedExpiresAt = expires_at ? String(expires_at).replace('T', ' ') : null;
 
     await prepare(
       `INSERT INTO lectures (title, period, qr_token, class_lat, class_lng, radius_meters, created_by, expires_at, course_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(lectureTitle, period, token, class_lat || null, class_lng || null, radius_meters || 500, req.session.userId, expires_at || null, course_id, createdAt);
+    ).run(lectureTitle, period, token, class_lat || null, class_lng || null, radius_meters || 500, req.session.userId, normalizedExpiresAt, course_id, createdAt);
 
     const qrDataUrl = await QRCode.toDataURL(scanUrl, { width: 300 });
     res.status(201).json({ token, scanUrl, qr: qrDataUrl });
@@ -68,7 +69,14 @@ router.post('/lectures', requireAuth, requireAdmin, async (req, res) => {
 // ── ADMIN: Delete lecture ─────────────────────────────────────────────────────
 router.delete('/lectures/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
+    const lecture = await prepare('SELECT id, created_by FROM lectures WHERE id = ?').get(req.params.id);
+    if (!lecture) return res.status(404).json({ error: 'Lecture not found' });
+    if (req.session.role === 'lecturer' && lecture.created_by !== req.session.userId) {
+      return res.status(403).json({ error: 'You can only delete your own lectures' });
+    }
     await prepare('DELETE FROM attendance WHERE lecture_id = ?').run(req.params.id);
+    await prepare('DELETE FROM student_assessments WHERE lecture_id = ?').run(req.params.id);
+    await prepare('DELETE FROM student_lecturer_ratings WHERE lecture_id = ?').run(req.params.id);
     await prepare('DELETE FROM lectures WHERE id = ?').run(req.params.id);
     res.json({ message: 'Lecture deleted' });
   } catch (err) {
@@ -130,9 +138,9 @@ router.get('/stats', requireAuth, requireAdmin, async (req, res) => {
 
     const stats = await prepare(`
       SELECT u.id, u.username, u.reg_number,
-        COUNT(a.id) as attended,
+        COUNT(DISTINCT a.id) as attended,
         ? as total,
-        ROUND(COUNT(a.id) * 100.0 / GREATEST(?, 1), 1) as percentage
+        ROUND(COUNT(DISTINCT a.id) * 100.0 / GREATEST(?, 1), 1) as percentage
       FROM users u
       JOIN course_enrollments ce ON ce.student_id = u.id AND ce.status = 'approved'
       JOIN courses c ON ce.course_id = c.id AND c.lecturer_id = ?
@@ -294,9 +302,9 @@ router.get('/qa/analytics', async (req, res) => {
         u.username as lecturer_name,
         COUNT(DISTINCT l.id) as total_lectures,
         COUNT(DISTINCT ce.student_id) as enrolled_students,
-        COUNT(a.id) as total_scans,
+        COUNT(DISTINCT a.id) as total_scans,
         CASE WHEN COUNT(DISTINCT l.id) * COUNT(DISTINCT ce.student_id) > 0
-          THEN ROUND(COUNT(a.id) * 100.0 / (COUNT(DISTINCT l.id) * COUNT(DISTINCT ce.student_id)), 1)
+          THEN ROUND(COUNT(DISTINCT a.id) * 100.0 / (COUNT(DISTINCT l.id) * COUNT(DISTINCT ce.student_id)), 1)
           ELSE 0 END as attendance_rate
       FROM courses c
       LEFT JOIN users u ON c.lecturer_id = u.id
@@ -335,9 +343,9 @@ router.get('/qa/analytics', async (req, res) => {
       SELECT u.username, u.reg_number,
         COUNT(DISTINCT l.id) as lectures_created,
         COUNT(DISTINCT l.course_id) as courses_taught,
-        COUNT(a.id) as total_scans,
+        COUNT(DISTINCT a.id) as total_scans,
         CASE WHEN COUNT(DISTINCT l.id) > 0
-          THEN ROUND(COUNT(a.id) * 1.0 / COUNT(DISTINCT l.id), 1)
+          THEN ROUND(COUNT(DISTINCT a.id) * 1.0 / COUNT(DISTINCT l.id), 1)
           ELSE 0 END as avg_attendance
       FROM users u
       LEFT JOIN lectures l ON l.created_by = u.id

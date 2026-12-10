@@ -46,6 +46,51 @@
         `<div class="status-box status-${type}">${msg}</div>`;
     }
 
+    function base64urlToBuffer(b64) {
+      const b = b64.replace(/-/g, '+').replace(/_/g, '/');
+      return Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer;
+    }
+
+    function bufferToBase64url(buffer) {
+      return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    }
+
+    async function verifyBiometricIfNeeded() {
+      const statusRes = await fetch('/api/auth/webauthn/status');
+      const { registered } = await statusRes.json();
+      if (!registered) {
+        setStatus('You must register your fingerprint/biometric before scanning. <a href="/dashboard.html">Go to Dashboard</a>', 'error');
+        return false;
+      }
+      if (!window.PublicKeyCredential) {
+        setStatus('Biometric verification is not supported on this device/browser.', 'error');
+        return false;
+      }
+      setStatus('<span class="spinner"></span>Waiting for biometric verification...', 'info');
+      const challengeRes = await fetch('/api/auth/webauthn/auth-challenge');
+      const { challenge, credentialId } = await challengeRes.json();
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge: base64urlToBuffer(challenge),
+          allowCredentials: [{ type: 'public-key', id: base64urlToBuffer(credentialId) }],
+          userVerification: 'required',
+          timeout: 60000
+        }
+      });
+      const verifyRes = await fetch('/api/auth/webauthn/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credentialId: bufferToBase64url(assertion.rawId) })
+      });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok || !verifyData.verified) {
+        setStatus(verifyData.error || 'Biometric verification failed.', 'error');
+        return false;
+      }
+      return true;
+    }
+
     async function checkIn(lat, lng) {
       console.log('checkIn called with lat:', lat, 'lng:', lng);
       
@@ -62,6 +107,14 @@
       document.getElementById('lecture-info').style.display = 'block';
       document.getElementById('lecture-title').textContent = checkData.title;
       document.getElementById('lecture-period').textContent = `Period: ${checkData.period}`;
+
+      try {
+        const bioOk = await verifyBiometricIfNeeded();
+        if (!bioOk) return;
+      } catch (err) {
+        setStatus('Biometric verification cancelled or failed: ' + err.message, 'error');
+        return;
+      }
 
       setStatus('<span class="spinner"></span>Recording attendance...', 'info');
 

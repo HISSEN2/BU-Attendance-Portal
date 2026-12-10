@@ -3,12 +3,26 @@ const mysql = require('mysql2/promise');
 let pool;
 
 async function initDB() {
+  const host = process.env.DB_HOST || 'localhost';
+  const port = parseInt(process.env.DB_PORT || '3306');
+  const user = process.env.DB_USER || 'root';
+  const password = process.env.DB_PASSWORD || '';
+  const database = process.env.DB_NAME || 'attendance_db';
+
+  // Ensure the target database exists before opening the database pool
+  const bootstrapConn = await mysql.createConnection({ host, port, user, password });
+  try {
+    await bootstrapConn.query(`CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '``')}\``);
+  } finally {
+    await bootstrapConn.end();
+  }
+
   pool = mysql.createPool({
-    host:     process.env.DB_HOST     || 'localhost',
-    port:     parseInt(process.env.DB_PORT || '3306'),
-    user:     process.env.DB_USER     || 'root',
-    password: process.env.DB_PASSWORD || '',
-    database: process.env.DB_NAME     || 'attendance_db',
+    host,
+    port,
+    user,
+    password,
+    database,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0,

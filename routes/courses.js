@@ -42,6 +42,7 @@ router.put('/semesters/:id', requireAuth, requireAdmin, async (req, res) => {
 
 router.delete('/semesters/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
+    await prepare('UPDATE courses SET semester_id = NULL WHERE semester_id = ?').run(req.params.id);
     await prepare('DELETE FROM semesters WHERE id=?').run(req.params.id);
     res.json({ message: 'Deleted' });
   } catch (e) { res.status(500).json({ error: 'Internal server error' }); }
@@ -127,6 +128,8 @@ router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
 
 router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
   try {
+    await prepare('UPDATE lectures SET course_id = NULL WHERE course_id=?').run(req.params.id);
+    await prepare('DELETE FROM course_ratings WHERE course_id=?').run(req.params.id);
     await prepare('DELETE FROM course_enrollments WHERE course_id=?').run(req.params.id);
     await prepare('DELETE FROM courses WHERE id=?').run(req.params.id);
     res.json({ message: 'Course deleted' });
