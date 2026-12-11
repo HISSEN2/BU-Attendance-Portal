@@ -10,9 +10,8 @@ function getSslConfig(host) {
     ? process.env.DB_CA_CERT.replace(/\\n/g, '\n')
     : null;
   const caPath = path.join(__dirname, 'ca.pem');
-  const caFromFile = !caFromEnv && fs.existsSync(caPath)
-    ? fs.readFileSync(caPath, 'utf8')
-    : null;
+  const caFromFile =
+    !caFromEnv && fs.existsSync(caPath) ? fs.readFileSync(caPath, 'utf8') : null;
   const ca = caFromEnv || caFromFile;
 
   if (ca) {
@@ -22,6 +21,10 @@ function getSslConfig(host) {
     return { rejectUnauthorized: true };
   }
   return undefined;
+}
+
+async function createTables() {
+  // Keep your existing CREATE TABLE statements here using `pool`
 }
 
 async function initDB() {
@@ -69,3 +72,12 @@ async function initDB() {
   await createTables();
   console.log('MySQL database connected and tables ready.');
 }
+
+function getPool() {
+  return pool;
+}
+
+module.exports = {
+  initDB,
+  getPool,
+};
