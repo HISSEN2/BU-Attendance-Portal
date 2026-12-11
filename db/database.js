@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const mysql = require('mysql2/promise');
+const bcrypt = require('bcrypt');
 
 let pool;
 
@@ -23,8 +24,34 @@ function getSslConfig(host) {
   return undefined;
 }
 
+async function seedAdmin() {
+  const adminReg = (process.env.ADMIN_REG_NUMBER || 'ADMIN001').trim();
+  const adminPassword = process.env.ADMIN_PASSWORD || 'Admin@12345';
+  const passwordHash = await bcrypt.hash(adminPassword, 10);
+
+  // Adjust column names below if your users table uses different names
+  await pool.query(
+    `INSERT IGNORE INTO users (full_name, reg_number, password_hash, role)
+     VALUES (?, ?, ?, ?)`,
+    ['System Administrator', adminReg, passwordHash, 'admin']
+  );
+}
+
 async function createTables() {
-  // Keep your existing CREATE TABLE statements here using `pool`
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      full_name VARCHAR(120) NOT NULL,
+      reg_number VARCHAR(60) UNIQUE NOT NULL,
+      password_hash VARCHAR(255) NOT NULL,
+      role VARCHAR(30) NOT NULL DEFAULT 'student',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  // Add any other CREATE TABLE IF NOT EXISTS statements your app needs here
+
+  await seedAdmin();
 }
 
 async function initDB() {
