@@ -13,13 +13,16 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
-app.set('trust proxy', 1); // trust Render's reverse proxy so secure cookies work
+app.use(express.urlencoded({ extended: true }));
+app.set('trust proxy', 1);
+
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'attendance-system-secret',
+  secret: process.env.SESSION_SECRET || 'bu-attendance-portal-secret-key',
   resave: false,
   saveUninitialized: false,
   cookie: {
-    secure: process.env.NODE_ENV === 'production',
+    // Only force HTTPS-only cookies when explicitly requested via COOKIE_SECURE=true
+    secure: process.env.COOKIE_SECURE === 'true',
     sameSite: 'lax'
   }
 }));
@@ -55,21 +58,19 @@ app.get('/lecturer.html', (req, res, next) => {
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Health check endpoint for Render and UptimeRobot
 app.get('/health', (req, res) => res.status(200).json({ status: 'ok' }));
 
 initDB().then(() => {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`\nServer running on http://localhost:${PORT}`);
-    console.log(`MySQL database connected.\n`);
+    console.log(`MySQL database connected (${process.env.DB_NAME}).\n`);
   });
 }).catch(err => {
   console.error('Failed to initialize database:', err);
   console.error('DB_HOST:', process.env.DB_HOST);
+  console.error('DB_PORT:', process.env.DB_PORT);
   console.error('DB_NAME:', process.env.DB_NAME);
   console.error('DB_USER:', process.env.DB_USER);
-  // Still start the server so Render doesn't mark it as failed
-  // API calls will fail gracefully until DB is available
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`\nServer running on http://localhost:${PORT} (DB unavailable)\n`);
   });
